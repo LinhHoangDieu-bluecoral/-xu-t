@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đề xuất mức lương</title>
+<meta name="claude:search" content="Giao diện đề xuất mức lương mong muốn với thanh trượt đàn hồi như dây thun. Kéo nút tròn theo mọi hướng, dây co giãn và chùng theo trong khi hai đầu cố định, mức lương vẫn giữ nguyên. Có nút Đồng ý ở dưới cùng.">
+<style>
+  :root{
+    --bg:#eef1f8; --card:#fff; --ink:#172033; --muted:#667089;
+    --accent:#4f46e5; --track:#d9ddea;
+    box-sizing:border-box;
+  }
+  *,*::before,*::after{box-sizing:inherit}
+  @media (prefers-color-scheme:dark){
+    :root{--bg:#0f1220;--card:#1a1e30;--ink:#eef0f8;--muted:#9aa2bd;--accent:#8b83ff;--track:#343a55}
+  }
+  body{
+    margin:0; min-height:100vh; display:grid; place-items:center; padding:16px;
+    background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  main{
+    width:100%; max-width:560px; background:var(--card); border-radius:20px;
+    padding:32px 20px 24px; box-shadow:0 12px 40px rgb(20 25 60 / .12); text-align:center;
+  }
+  h1{margin:0 0 6px; font-size:1.4rem; text-wrap:balance}
+  .sub{margin:0; color:var(--muted); font-size:.95rem}
+  .label{margin:28px 0 4px; color:var(--muted); font-size:.9rem}
+  .value{margin:0; font-size:2rem; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums}
+  svg{display:block; position:relative; z-index:1; width:100%; height:200px; overflow:visible; touch-action:none; user-select:none; -webkit-user-select:none}
+  .track{stroke:var(--track); stroke-linecap:round; fill:none}
+  .fill{stroke:var(--accent); stroke-linecap:round; fill:none}
+  .peg{fill:var(--muted)}
+  .end{fill:var(--muted); font-size:12px}
+  #knob{cursor:grab; outline:none}
+  #knob.dragging{cursor:grabbing}
+  #knob .dot{fill:var(--card); stroke:var(--accent); stroke-width:5; filter:drop-shadow(0 3px 5px rgb(0 0 0 / .25))}
+  #knob .hit{fill:transparent}
+  #knob:focus-visible .dot{stroke-width:8}
+  button{
+    width:100%; margin-top:8px; padding:15px; border:0; border-radius:12px;
+    background:#4f46e5; color:#fff; font-family:inherit; font-size:1.05rem; font-weight:600; cursor:pointer;
+  }
+  button:hover{filter:brightness(1.1)}
+  button:active{transform:scale(.98)}
+  #done{min-height:1.4em; margin:12px 0 0; font-size:.92rem; color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Đề xuất mức lương mong muốn</h1>
+  <p class="sub">Kéo nút tròn theo mọi hướng để chọn mức lương</p>
+
+  <p class="label">Mức lương mong muốn</p>
+  <p class="value">3.500.000 VNĐ</p>
+
+  <svg id="slider" aria-label="Thanh mức lương">
+    <path id="track" class="track"/>
+    <path id="fill" class="fill"/>
+    <circle id="pegL" class="peg" cy="100" r="7"/>
+    <circle id="pegR" class="peg" cy="100" r="7"/>
+    <text id="minText" class="end" y="146" text-anchor="start">0 VND</text>
+    <text id="maxText" class="end" y="146" text-anchor="end">80.000.000 VND</text>
+    <g id="knob" tabindex="0" role="slider" aria-label="Mức lương mong muốn"
+       aria-valuemin="0" aria-valuemax="80000000" aria-valuenow="3500000" aria-valuetext="3.500.000 VNĐ">
+      <circle class="hit" r="26"/>
+      <circle class="dot" r="15"/>
+    </g>
+  </svg>
+
+  <button type="button" id="agree">Đồng ý</button>
+  <p id="done" role="status"></p>
+</main>
+
+<script>
+const MAX = 80000000, VALUE = 3500000, PAD = 44, Y = 100;
+const $ = id => document.getElementById(id);
+const svg = $('slider'), knob = $('knob'), track = $('track'), fill = $('fill');
+
+let width = 0;
+let ox = 0, oy = 0;   // độ lệch của nút so với vị trí 3.500.000
+let vx = 0, vy = 0;   // vận tốc khi bật về
+let dragging = false, startX = 0, startY = 0, bounds, frame = 0;
+
+const restX = () => PAD + (width - 2 * PAD) * VALUE / MAX;
+
+// Một đoạn dây từ đầu cố định tới nút: ngắn hơn lúc nghỉ thì chùng xuống, dài hơn thì căng thẳng
+function segment(x1, x2, y2, rest){
+  const d = Math.hypot(x2 - x1, y2 - Y);
+  const sag = Math.min(90, Math.sqrt(Math.max(0, 3 * d * (rest - d) / 8)));
+  return `M${x1} ${Y} Q${(x1 + x2) / 2} ${(Y + y2) / 2 + 2 * sag} ${x2} ${y2}`;
+}
+
+function draw(){
+  const left = PAD, right = width - PAD;
+  const x = restX() + ox, y = Y + oy;
+  const extra = Math.hypot(x - left, oy) + Math.hypot(right - x, oy) - (right - left);
+  const thickness = Math.max(4, 12 - Math.max(0, extra) * 0.04);  // càng căng càng mỏng
+
+  fill.setAttribute('d', segment(left, x, y, restX() - left));
+  track.setAttribute('d', segment(right, x, y, right - restX()));
+  track.style.strokeWidth = fill.style.strokeWidth = thickness + 'px';
+  knob.setAttribute('transform', `translate(${x} ${y})`);
+  $('pegL').setAttribute('cx', left);
+  $('pegR').setAttribute('cx', right);
+  $('minText').setAttribute('x', left - 6);
+  $('maxText').setAttribute('x', right + 6);
+}
+
+// Thả tay: nút bật về mức cũ, rung vài nhịp rồi dừng
+function springBack(){
+  cancelAnimationFrame(frame);
+  let last = performance.now();
+  (function step(now){
+    const dt = Math.max(0, Math.min((now - last) / 1000, 0.032));
+    last = now;
+    vx += (-320 * ox - 9 * vx) * dt;
+    vy += (-320 * oy - 9 * vy) * dt;
+    ox += vx * dt;
+    oy += vy * dt;
+    if (Math.hypot(ox, oy) < 0.3 && Math.hypot(vx, vy) < 3){ ox = oy = vx = vy = 0; draw(); return; }
+    draw();
+    frame = requestAnimationFrame(step);
+  })(last);
+}
+
+knob.addEventListener('pointerdown', e => {
+  cancelAnimationFrame(frame);
+  dragging = true;
+  startX = e.clientX - ox;
+  startY = e.clientY - oy;
+  vx = vy = 0;
+  // Nút đi được khắp màn hình, không vượt ra ngoài mép
+  const box = svg.getBoundingClientRect(), m = 18;
+  bounds = {
+    minX: m - box.left - restX(), maxX: document.documentElement.clientWidth - m - box.left - restX(),
+    minY: m - box.top - Y,        maxY: window.innerHeight - m - box.top - Y
+  };
+  knob.classList.add('dragging');
+  knob.setPointerCapture(e.pointerId);
+  $('done').textContent = '';
+  e.preventDefault();
+});
+knob.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  ox = Math.min(bounds.maxX, Math.max(bounds.minX, e.clientX - startX));
+  oy = Math.min(bounds.maxY, Math.max(bounds.minY, e.clientY - startY));
+  draw();
+});
+function release(){
+  if (!dragging) return;
+  dragging = false;
+  knob.classList.remove('dragging');
+  springBack();
+}
+knob.addEventListener('pointerup', release);
+knob.addEventListener('pointercancel', release);
+knob.addEventListener('lostpointercapture', release);
+
+// Bàn phím: phím mũi tên giật dây theo hướng tương ứng
+knob.addEventListener('keydown', e => {
+  const dir = {ArrowRight:[1,0], ArrowLeft:[-1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[e.key];
+  if (!dir) return;
+  e.preventDefault();
+  ox = dir[0] * 40;
+  oy = dir[1] * 40;
+  vx = vy = 0;
+  springBack();
+});
+
+$('agree').addEventListener('click', () => {
+  $('done').textContent = '✅ Đã ghi nhận mức lương mong muốn: 3.500.000 VNĐ';
+});
+
+new ResizeObserver(() => { width = svg.clientWidth; draw(); }).observe(svg);
+</script>
+</body>
+</html>
